@@ -19,21 +19,87 @@ function dialog(title, body, acts, wide) {
 const para = t => h("p", { textContent: t });
 
 /* ---------- Galerie ---------- */
-let selecting = false; const sel = new Set();
-function badge(i) { return i.draft ? "Entwurf" : !i.dirtyAny && !i.hasEdit ? "" : drive.clientId() && isDirty(i) ? "Upload offen" : i.hasEdit ? "Bearbeitet" : ""; }
+let selecting = false, cur = null; const sel = new Set(); // cur: null = alle, "" = ohne Ordner, sonst Ordnername
 const isDirty = i => ["orig", "thumb", "edit", "recipe"].some(t => i.dirty?.[t]);
-function renderGrid() {
-  const list = [...items.values()].sort((a, b) => b.taken - a.taken);
-  $("empty").hidden = list.length > 0; $("selectBtn").hidden = !list.length;
-  $("libTools").hidden = selecting; $("selTools").hidden = !selecting;
-  $("selCount").textContent = sel.size + (sel.size === 1 ? " Foto" : " Fotos"); $("selPreset").disabled = $("selDelete").disabled = !sel.size;
-  $("grid").replaceChildren(...list.map(i => {
-    const img = h("img", { alt: "", decoding: "async" }), t = badge(i);
-    thumbUrl(i).then(u => { if (u) img.src = u; }, () => {});
-    return h("button", { className: "tile" + (sel.has(i.key) ? " sel" : ""), title: i.name, "aria-label": i.name, ...(selecting && { "aria-pressed": String(sel.has(i.key)) }),
-      onclick: () => { if (selecting) { sel.has(i.key) ? sel.delete(i.key) : sel.add(i.key); renderGrid(); } else openEditor(i.key); } }, img, t ? h("span", { textContent: t }) : null);
-  }));
+const badge = i => i.draft ? "Entwurf" : !TRIAL && drive.clientId() && isDirty(i) ? "Upload offen" : i.hasEdit ? "Bearbeitet" : "";
+/* Ordner ergeben sich aus den Fotos. Noch leere Ordner merkt sich nur dieses Gerät. */
+const emptyFolders = () => JSON.parse(drive.ls.get("folders") || "[]"), setEmpty = l => drive.ls.set("folders", l.length ? JSON.stringify(l) : null);
+const folderList = () => [...new Set([...[...items.values()].map(i => i.folder).filter(Boolean), ...emptyFolders()])].sort((a, b) => a.localeCompare(b, "de", { numeric: true }));
+const visible = () => [...items.values()].filter(i => cur === null || (i.folder || "") === cur).sort((a, b) => b.taken - a.taken);
+function showSel() {
+  $("libTools").hidden = selecting; $("selTools").hidden = !selecting; $("grid").classList.toggle("selecting", selecting);
+  $("folderTools").hidden = selecting || !cur;
+  $("selCount").textContent = sel.size ? sel.size + (sel.size === 1 ? " Foto ausgewählt" : " Fotos ausgewählt") : "Fotos antippen";
+  for (const b of ["selPreset", "selDelete", "selFolder"]) $(b).disabled = !sel.size;
+  $("selAll").textContent = sel.size && sel.size === visible().length ? "Auswahl aufheben" : "Alle auswählen";
+  for (const t of $("grid").children) { const on = sel.has(t.dataset.key); t.classList.toggle("sel", on); selecting ? t.setAttribute("aria-pressed", on) : t.removeAttribute("aria-pressed"); }
 }
+const endSelect = () => { selecting = false; sel.clear(); };
+function renderGrid() {
+  const fl = folderList(); if (cur && !fl.includes(cur)) { cur = null; sel.clear(); }
+  if (cur === "" && !fl.length) cur = null;
+  const list = visible(), chip = (t, v) => h("button", { textContent: t, "aria-pressed": String(cur === v), onclick: () => { cur = v; sel.clear(); renderGrid(); } }), n = v => [...items.values()].filter(i => (i.folder || "") === v).length;
+  $("empty").hidden = items.size > 0; $("selectBtn").hidden = !list.length; $("folderEmpty").hidden = !items.size || list.length > 0;
+  $("folders").hidden = !items.size; const left = $("folders").scrollLeft;
+  $("folders").replaceChildren(chip(`Alle (${items.size})`, null), ...fl.map(f => chip(`${f} (${n(f)})`, f)), ...(fl.length && n("") ? [chip(`Ohne Ordner (${n("")})`, "")] : []), h("button", { textContent: "Neuer Ordner", onclick: newFolder }));
+  $("folders").scrollLeft = left;
+  $("grid").replaceChildren(...list.map(i => {
+    const img = h("img", { alt: "", decoding: "async", draggable: false }), t = badge(i); let timer, held = false, at;
+    thumbUrl(i).then(u => { if (u) img.src = u; }, () => {});
+    const toggle = () => { sel.has(i.key) ? sel.delete(i.key) : sel.add(i.key); showSel(); };
+    const el = h("button", { className: "tile", title: i.name, "aria-label": i.name,
+      onclick: () => { if (held) { held = false; return; } selecting ? toggle() : openEditor(i.key); },
+      // Gedrückt halten startet die Auswahl
+      onpointerdown: e => { held = false; at = [e.clientX, e.clientY]; clearTimeout(timer); if (!selecting) timer = setTimeout(() => { held = true; selecting = true; toggle(); }, 450); },
+      onpointermove: e => { if (at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 8) clearTimeout(timer); },
+      onpointerup: () => clearTimeout(timer), onpointercancel: () => clearTimeout(timer), onpointerleave: () => clearTimeout(timer),
+      oncontextmenu: e => { if (e.pointerType !== "mouse") e.preventDefault(); } }, img, t ? h("span", { textContent: t }) : null);
+    el.dataset.key = i.key; return el;
+  }));
+  showSel();
+}
+
+/* ---------- Ordner ---------- */
+const nameField = v => h("input", { type: "text", value: v || "", maxLength: 40, placeholder: "Name des Ordners", "aria-label": "Name des Ordners", autocomplete: "off" });
+function folderName(field) { // geprüfter Name oder null; vorhandene Ordner unabhängig von Groß- und Kleinschreibung wiederverwenden
+  const v = field.value.trim().replace(/\s+/g, " ");
+  if (!v) { toast("Bitte einen Namen eingeben."); return null; }
+  if (new TextEncoder().encode(v).length > 80) { toast("Der Name ist zu lang."); return null; }
+  return folderList().find(f => f.toLowerCase() === v.toLowerCase()) || v;
+}
+/* Eingabetaste löst die Hauptaktion aus, statt den Dialog nur zu schließen */
+const onEnter = f => { f.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("dlg").querySelector(".acts .primary").click(); } }; return f; };
+function newFolder() {
+  const f = onEnter(nameField());
+  dialog("Neuer Ordner", [f], [["Abbrechen"], ["Anlegen", () => { const n = folderName(f); if (!n) return false; if (!folderList().includes(n)) setEmpty([...emptyFolders(), n]); cur = n; endSelect(); renderGrid(); }, true]]); f.focus();
+}
+async function moveTo(keys, name) {
+  for (const k of keys) { const i = items.get(k); if (!i || (i.folder || "") === name) continue; i.folder = name; touch(i, "recipe"); await saveItem(i); }
+  setEmpty(emptyFolders().filter(f => f !== name));
+}
+$("selFolder").onclick = () => {
+  const keys = [...sel], f = onEnter(nameField()), n = keys.length, go = async name => { await moveTo(keys, name); endSelect(); renderGrid(); sync(); toast((n === 1 ? "1 Foto" : n + " Fotos") + (name ? " in „" + name + "“ verschoben" : " aus dem Ordner genommen")); };
+  const opt = (t, v) => h("button", { type: "button", textContent: t, onclick: guard(async () => { $("dlg").close(); await go(v); }) });
+  dialog(n === 1 ? "1 Foto verschieben" : n + " Fotos verschieben", [
+    h("div", { className: "pick" }, ...folderList().filter(x => x !== cur).map(x => opt(x, x)), ...(keys.some(k => items.get(k)?.folder) ? [opt("Aus dem Ordner nehmen", "")] : [])),
+    h("label", { className: "f" }, h("span", { textContent: folderList().some(x => x !== cur) ? "Oder in einen neuen Ordner" : "Name des neuen Ordners" }), f)],
+    [["Abbrechen"], ["Verschieben", async () => { const v = folderName(f); if (!v) return false; await go(v); }, true]]);
+};
+$("folderRename").onclick = () => {
+  const from = cur, f = onEnter(nameField(from));
+  dialog("Ordner umbenennen", [f], [["Abbrechen"], ["Umbenennen", async () => {
+    let to = folderName(f); if (!to) return false; if (to === from) to = f.value.trim().replace(/\s+/g, " "); if (to === from) return;
+    await moveTo([...items.values()].filter(i => i.folder === from).map(i => i.key), to);
+    const e = emptyFolders(); if (e.includes(from)) setEmpty([...new Set(e.map(x => x === from ? to : x))]);
+    if (!TRIAL) drive.ls.set("frename", JSON.stringify([...JSON.parse(drive.ls.get("frename") || "[]"), [from, to]]));
+    cur = to; renderGrid(); sync();
+  }, true]]); f.focus(); f.select();
+};
+$("folderDelete").onclick = () => {
+  const name = cur, keys = [...items.values()].filter(i => i.folder === name).map(i => i.key);
+  dialog("Ordner „" + name + "“ löschen?", [para(keys.length ? "Die Fotos darin bleiben erhalten und stehen danach unter „Ohne Ordner“." : "Der Ordner ist leer.")], [["Abbrechen"], ["Ordner löschen", async () => { await moveTo(keys, ""); setEmpty(emptyFolders().filter(f => f !== name)); cur = null; renderGrid(); sync(); }, true]]);
+};
+$("selAll").onclick = () => { const v = visible(); if (sel.size === v.length) sel.clear(); else for (const i of v) sel.add(i.key); showSel(); };
 async function thumbUrl(i) {
   if (thumbs.has(i.key)) return thumbs.get(i.key);
   const b = await store.get("blobs", i.key + ":thumb"); if (!b) return null;
@@ -44,7 +110,7 @@ const saveItem = i => store.put("items", i);
 const touch = (i, ...types) => { i.dirty ||= {}; for (const t of types) i.dirty[t] = (i.dirty[t] || 0) + 1; };
 
 async function addPhotos(files) {
-  let n = 0, last;
+  let n = 0, last; const into = cur; // in den gerade geöffneten Ordner
   for (const f of files) {
     toast(`Foto ${++n} von ${files.length} wird eingelesen`, 60000);
     try {
@@ -52,7 +118,7 @@ async function addPhotos(files) {
       const small = E.resize(bmp, 480); let c = small;
       if (small === bmp) { c = h("canvas", { width: bmp.width, height: bmp.height }); c.getContext("2d").drawImage(bmp, 0, 0); }
       const i = { key, name: f.name, type: f.type || "image/jpeg", w: bmp.width, h: bmp.height, taken: ex?.date || f.lastModified || Date.now(), added: Date.now(), remote: {}, used: Date.now(), recipe: null };
-      touch(i, "orig", "thumb");
+      touch(i, "orig", "thumb"); if (into) { i.folder = into; touch(i, "recipe"); }
       await setThumb(i, await E.toBlob(c, .82)); bmp.close();
       await store.put("blobs", new Blob([await f.arrayBuffer()], { type: i.type }), key + ":orig");
       await saveItem(i); items.set(key, i); last = i;
@@ -109,9 +175,11 @@ async function sync() {
 async function syncOnce() {
   const files = await drive.list(), photo = new Map(), pre = new Map();
   for (const f of files.sort((a, b) => a.modifiedTime < b.modifiedTime ? -1 : 1)) { // bei Dubletten gilt die neueste Datei
-    const { lpType: t, lpKey: k } = f.appProperties, r = { id: f.id, rev: f.md5Checksum || f.modifiedTime, name: f.name, created: f.createdTime };
+    const { lpType: t, lpKey: k } = f.appProperties, r = { id: f.id, rev: f.md5Checksum || f.modifiedTime, name: f.name, created: f.createdTime, parent: f.parents?.[0] };
     if (t === "preset") pre.set(k, r); else if (["orig", "thumb", "edit", "recipe"].includes(t)) (photo.get(k) || photo.set(k, {}).get(k))[t] = r;
   }
+  // Umbenannte Ordner
+  for (const q = JSON.parse(drive.ls.get("frename") || "[]"); q.length;) { await drive.renameSub(...q[0]); q.shift(); drive.ls.set("frename", q.length ? JSON.stringify(q) : null); }
   // Presets. Der Dateiname in Drive ist maßgeblich, umbenennen geht also in der App und in Drive.
   const stem = n => n.replace(/\.json$/i, "").trim() || n;
   const hidden = JSON.parse(drive.ls.get("trash") || "[]");
@@ -144,10 +212,10 @@ async function syncOnce() {
     }
     const d = i.dirty || {}; let changed = !items.has(key);
     if (r.orig) { if (d.orig) delete d.orig; i.remote.orig = r.orig; }
-    if (r.edit) { i.remote.edit = i.remote.edit && d.edit ? { ...i.remote.edit, id: r.edit.id } : r.edit; i.hasEdit = true; }
+    if (r.edit) { i.remote.edit = i.remote.edit && d.edit ? { ...i.remote.edit, id: r.edit.id, parent: r.edit.parent } : r.edit; i.hasEdit = true; }
     if (r.recipe && !d.recipe && i.remote.recipe?.rev !== r.recipe.rev) {
       const j = JSON.parse(await (await drive.download(r.recipe.id)).text());
-      Object.assign(i, { w: j.w, h: j.h, taken: j.taken || i.taken, name: j.name || i.name }); if (!i.draft && !(ed && ed.item === i)) i.recipe = j.recipe; i.remote.recipe = r.recipe; changed = true;
+      Object.assign(i, { w: j.w, h: j.h, taken: j.taken || i.taken, name: j.name || i.name, folder: j.folder || "" }); if (!i.draft && !(ed && ed.item === i)) i.recipe = j.recipe; i.remote.recipe = r.recipe; changed = true;
     } else if (r.recipe) i.remote.recipe = { ...r.recipe, rev: d.recipe ? r.recipe.rev : i.remote.recipe?.rev };
     if (r.thumb && !d.thumb && i.remote.thumb?.rev !== r.thumb.rev) { await setThumb(i, await drive.download(r.thumb.id)); i.remote.thumb = r.thumb; changed = true; }
     else if (r.thumb) i.remote.thumb = { ...i.remote.thumb, id: r.thumb.id };
@@ -163,15 +231,21 @@ async function syncOnce() {
     for (const t of ["orig", "edit", "thumb", "recipe"]) {
       const stamp = i.dirty[t]; if (!stamp) continue;
       const stem = i.name.replace(/\.[^.]+$/, "");
-      const blob = t === "recipe" ? new Blob([JSON.stringify({ v: 1, name: i.name, w: i.w, h: i.h, taken: i.taken, recipe: i.recipe })], { type: "application/json" }) : await store.get("blobs", i.key + ":" + t);
+      const blob = t === "recipe" ? new Blob([JSON.stringify({ v: 1, name: i.name, w: i.w, h: i.h, taken: i.taken, folder: i.folder || "", recipe: i.recipe })], { type: "application/json" }) : await store.get("blobs", i.key + ":" + t);
       if (!blob) { delete i.dirty[t]; continue; }
       const name = t === "orig" ? i.name : t === "edit" ? stem + " (bearbeitet).jpg" : i.key + (t === "thumb" ? ".jpg" : ".json");
-      const res = await drive.upload(t, i.key, name, blob, t === "orig" ? undefined : i.remote[t]?.id);
+      const res = await drive.upload(t, i.key, name, blob, t === "orig" ? undefined : i.remote[t]?.id, t === "orig" || t === "edit" ? i.folder : undefined);
       if (!items.has(i.key)) { await drive.trash(res.id); break; } // währenddessen gelöscht
-      i.remote[t] = res; if (i.dirty[t] === stamp) delete i.dirty[t]; else again = true;
+      i.remote[t] = { ...res, parent: res.parent || i.remote[t]?.parent }; if (i.dirty[t] === stamp) delete i.dirty[t]; else again = true;
       if (t === "edit" && !i.dirty.edit) await store.del("blobs", i.key + ":edit");
       await saveItem(i);
     }
+  }
+  // Ordner in Drive nachziehen. Dateien, die jemand dort selbst woanders hingelegt hat, bleiben unangetastet.
+  for (const i of [...items.values()]) for (const t of ["orig", "edit"]) {
+    const r = i.remote[t]; if (!r?.id || !r.parent || !drive.isOwn(r.parent)) continue;
+    const want = await drive.place(t, i.folder); if (want === r.parent) continue;
+    status("Ordner werden abgeglichen"); await drive.move(r.id, want, r.parent); r.parent = want; await saveItem(i);
   }
 }
 const connect = guard(async () => {
@@ -454,14 +528,14 @@ $("selPreset").onclick = guard(async () => {
       toast(`Foto ${++n} von ${list.length} wird berechnet`, 60000); await pause();
       try { await commit(i, { ...(i.recipe ? clone(i.recipe) : fresh()), preset: { id: p.id, name: p.name, params: p.params }, amount: 100 }); } catch (e) { bad++; console.error(e); }
     }
-    toast(bad ? `${n - bad} gespeichert, ${bad} fehlgeschlagen` : "Alle Fotos gespeichert"); selecting = false; sel.clear(); renderGrid(); sync();
+    toast(bad ? `${n - bad} gespeichert, ${bad} fehlgeschlagen` : "Alle Fotos gespeichert"); endSelect(); renderGrid(); sync();
   });
 });
 $("selDelete").onclick = () => { const n = sel.size; dialog(n === 1 ? "1 Foto löschen?" : n + " Fotos löschen?", [para("Hochgeladene Dateien kommen in den Papierkorb von Google Drive. Fotos, die noch nicht hochgeladen sind, werden endgültig aus dieser App entfernt. Deine Fotomediathek bleibt unverändert.")], [["Abbrechen"], ["Löschen", async () => { try { await removeItems([...sel]); selecting = false; sel.clear(); } finally { renderGrid(); } }, true]]); };
 
 /* ---------- Start ---------- */
 $("pick").onchange = guard(async e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) await addPhotos(f); });
-$("selectBtn").onclick = () => { selecting = true; renderGrid(); }; $("selCancel").onclick = () => { selecting = false; sel.clear(); renderGrid(); };
+$("selectBtn").onclick = () => { selecting = true; showSel(); }; $("selCancel").onclick = () => { endSelect(); showSel(); };
 $("managePresets").onclick = () => presetManager(); $("settingsBtn").onclick = settings; $("sync").onclick = connect; $("back").onclick = () => closeEditor(); $("undo").onclick = undo;
 for (const b of $("tabs").children) b.onclick = () => setTab(b.dataset.tab);
 addEventListener("keydown", e => { if (ed && !$("dlg").open && (e.metaKey || e.ctrlKey) && e.key === "z") { e.preventDefault(); undo(); } });

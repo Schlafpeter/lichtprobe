@@ -55,7 +55,7 @@ async function api(url, opt = {}, tries = 0) {
 async function list() {
   const out = []; let page = "";
   do {
-    const q = new URLSearchParams({ q: "trashed=false", pageSize: "1000", fields: "nextPageToken,files(id,name,mimeType,appProperties,modifiedTime,createdTime,md5Checksum)", ...(page && { pageToken: page }) });
+    const q = new URLSearchParams({ q: "trashed=false", pageSize: "1000", fields: "nextPageToken,files(id,name,mimeType,appProperties,modifiedTime,createdTime,md5Checksum,parents)", ...(page && { pageToken: page }) });
     const j = await (await api("files?" + q)).json(); out.push(...j.files); page = j.nextPageToken;
   } while (page);
   const f = {};
@@ -70,9 +70,28 @@ async function folder(name) {
   const r = await api("files?fields=id", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name === "root" ? "Lichtprobe" : name, mimeType: "application/vnd.google-apps.folder", parents, appProperties: { lpType: "folder", lpKey: name } }) });
   return folders[name] = (await r.json()).id;
 }
-/* Datei anlegen oder ersetzen. Gibt {id, rev} zurück. */
-async function upload(type, key, name, blob, id) {
-  const F = "id,modifiedTime,md5Checksum", make = async () => ({ name, appProperties: { lpType: type, lpKey: key }, ...(!id && { parents: [await folder(FOLDERS[type])] }) });
+/* Unterordner für die Ordner der App, z.B. Originale/Urlaub und Bearbeitet/Urlaub */
+async function place(type, sub) {
+  const base = FOLDERS[type]; if (!sub) return folder(base);
+  if (!folders) await list();
+  const k = base + "/" + sub; if (folders[k]) return folders[k];
+  const r = await api("files?fields=id", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: sub, mimeType: "application/vnd.google-apps.folder", parents: [await folder(base)], appProperties: { lpType: "folder", lpKey: k } }) });
+  return folders[k] = (await r.json()).id;
+}
+async function renameSub(from, to) {
+  if (!folders) await list();
+  for (const base of ["Originale", "Bearbeitet"]) {
+    const a = base + "/" + from, b = base + "/" + to; if (!folders[a] || folders[b]) continue; // Ziel vorhanden: Fotos werden stattdessen verschoben
+    await api("files/" + folders[a], { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: to, appProperties: { lpKey: b } }) });
+    folders[b] = folders[a]; delete folders[a];
+  }
+}
+const isOwn = id => Object.values(folders || {}).includes(id);
+const move = (id, to, from) => api("files/" + id + "?fields=id&addParents=" + to + "&removeParents=" + from, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: "{}" });
+/* Datei anlegen oder ersetzen. Gibt {id, rev, parent} zurück. */
+async function upload(type, key, name, blob, id, sub) {
+  const parent = id ? undefined : await place(type, sub);
+  const F = "id,modifiedTime,md5Checksum", make = async () => ({ name, appProperties: { lpType: type, lpKey: key }, ...(!id && { parents: [parent] }) });
   const url = UP + (id ? "/" + id : "") + "?fields=" + F, method = id ? "PATCH" : "POST";
   let r;
   try {
@@ -85,14 +104,14 @@ async function upload(type, key, name, blob, id) {
       r = await api(url + "&uploadType=multipart", { method, headers: { "Content-Type": "multipart/related; boundary=" + b }, body: new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${b}\r\nContent-Type: ${blob.type}\r\n\r\n`, blob, `\r\n--${b}--`]) });
     }
   } catch (e) {
-    if (e.status === 404 && id) return upload(type, key, name, blob); // Datei wurde in Drive gelöscht
+    if (e.status === 404 && id) return upload(type, key, name, blob, undefined, sub); // Datei wurde in Drive gelöscht
     if (e.status === 404 && folders) folders = null;
     throw e;
   }
-  const j = await r.json(); return { id: j.id, rev: j.md5Checksum || j.modifiedTime };
+  const j = await r.json(); return { id: j.id, rev: j.md5Checksum || j.modifiedTime, parent };
 }
 const download = async id => (await api("files/" + id + "?alt=media")).blob();
 const trash = id => api("files/" + id, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: '{"trashed":true}' }).catch(e => { if (e.status !== 404) throw e; });
 const gone = async id => { try { return !!(await (await api("files/" + id + "?fields=trashed")).json()).trashed; } catch (e) { if (e.status === 404) return true; throw e; } };
-LP.drive = { clientId, valid, login, logout, list, upload, download, trash, gone, preload: loadGis, ls, rootLink: () => folders?.root ? "https://drive.google.com/drive/folders/" + folders.root : null };
+LP.drive = { place, renameSub, isOwn, move, clientId, valid, login, logout, list, upload, download, trash, gone, preload: loadGis, ls, rootLink: () => folders?.root ? "https://drive.google.com/drive/folders/" + folders.root : null };
 }

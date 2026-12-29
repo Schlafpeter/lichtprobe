@@ -20,15 +20,20 @@
   </header>
   <div class="tools" id="libTools">
     <label class="btn primary">Fotos hinzufügen<input type="file" id="pick" accept="image/jpeg,image/png,image/webp" multiple></label>
-    <button id="selectBtn">Auswählen</button>
+    <button id="selectBtn">Mehrere auswählen</button>
     <button id="managePresets">Presets verwalten</button>
   </div>
   <div class="tools" id="selTools" hidden>
     <span id="selCount"></span>
+    <button id="selAll">Alle auswählen</button>
     <button id="selPreset" class="primary">Preset anwenden</button>
+    <button id="selFolder">In Ordner</button>
     <button id="selDelete">Löschen</button>
     <button id="selCancel">Abbrechen</button>
   </div>
+  <div class="row chips" id="folders" hidden></div>
+  <div class="tools" id="folderTools" hidden><button id="folderRename">Ordner umbenennen</button><button id="folderDelete">Ordner löschen</button></div>
+  <p id="folderEmpty" hidden>Dieser Ordner ist leer. Neue Fotos, die du hier hinzufügst, landen direkt darin.</p>
   <div id="empty" hidden>
     <div class="bigstrip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     <h2>Noch keine Fotos</h2>
