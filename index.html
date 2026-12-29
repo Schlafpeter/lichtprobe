@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Lichtprobe</title>
+<meta name="claude:search" content="Foto-App mit Preset-Vorschau. Man lädt Fotos, vergleicht Looks direkt am eigenen Bild, importiert Lightroom-Presets als XMP oder DNG, schneidet zu und dreht. Dunkle, neutral graue Oberfläche mit orangem Akzent.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b1b1b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="library">
+  <header class="bar">
+    <h1><span class="strip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Lichtprobe</h1>
+    <button id="sync" class="status"></button>
+    <button id="settingsBtn">Einstellungen</button>
+  </header>
+  <div class="tools" id="libTools">
+    <label class="btn primary">Fotos hinzufügen<input type="file" id="pick" accept="image/jpeg,image/png,image/webp" multiple></label>
+    <button id="selectBtn">Auswählen</button>
+    <button id="managePresets">Presets verwalten</button>
+  </div>
+  <div class="tools" id="selTools" hidden>
+    <span id="selCount"></span>
+    <button id="selPreset" class="primary">Preset anwenden</button>
+    <button id="selDelete">Löschen</button>
+    <button id="selCancel">Abbrechen</button>
+  </div>
+  <div id="empty" hidden>
+    <div class="bigstrip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <h2>Noch keine Fotos</h2>
+    <p>Füge Fotos aus deiner Mediathek hinzu. Danach siehst du jedes Preset direkt an deinem Bild.</p>
+  </div>
+  <div id="grid"></div>
+</main>
+
+<main id="editor" hidden>
+  <header class="bar">
+    <button id="back">Zurück</button>
+    <span id="edName"></span>
+    <button id="undo" disabled>Rückgängig</button>
+    <button id="share">Teilen</button>
+    <button id="save" class="primary">Speichern</button>
+  </header>
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div id="cropBox" hidden><b data-h="nw"></b><b data-h="n"></b><b data-h="ne"></b><b data-h="e"></b><b data-h="se"></b><b data-h="s"></b><b data-h="sw"></b><b data-h="w"></b></div>
+    <button id="compare">Vorher zeigen</button>
+    <div id="busy" hidden></div>
+  </div>
+  <section id="panel">
+    <nav id="tabs" role="tablist">
+      <button role="tab" data-tab="presets">Presets</button><button role="tab" data-tab="adjust">Anpassen</button><button role="tab" data-tab="crop">Zuschneiden</button>
+    </nav>
+    <div id="tab-presets" class="tab">
+      <div class="row chips" id="groups"></div>
+      <div id="presetList" class="presets"></div>
+      <label class="slider" id="amountRow"><span>Stärke</span><input type="range" id="amount" min="0" max="150" value="100"><output>100</output></label>
+    </div>
+    <div id="tab-adjust" class="tab" hidden></div>
+    <div id="tab-crop" class="tab" hidden>
+      <div class="row"><button id="rotL">Links drehen</button><button id="rotR">Rechts drehen</button><button id="flip">Spiegeln</button><button id="cropReset">Zurücksetzen</button></div>
+      <label class="slider"><span>Begradigen</span><input type="range" id="angle" min="-45" max="45" step="0.1" value="0"><output>0°</output></label>
+      <div class="row chips" id="ratios"></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg"><form method="dialog"><h2></h2><div class="body"></div><div class="row end acts"></div></form></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="config.js"></script>
+<script src="presets.js"></script>
+<script src="engine.js"></script>
+<script src="store.js"></script>
+<script src="drive.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
