@@ -103,9 +103,12 @@ async function importFile(file) {
   if (!dng && !/\.xmp$/i.test(file.name)) throw new Error("Nur .xmp und .dng werden unterstützt.");
   const p = parseXmp(dng ? await xmpFromDng(file) : await file.text(), file.name);
   if (dng && p.group === "Eigene") p.group = "DNG";
-  p.id = "u" + hash(JSON.stringify([p.name, p.params]));
-  return p;
+  p.id = "u" + hash(JSON.stringify([p.name, p.params])); // aus dem Originalnamen, damit Dubletten auch nach dem Umbenennen erkannt werden
+  return tidy(p);
 }
+/* Herstellername aus dem Presetnamen entfernen und dessen Einzelgruppen zusammenfassen */
+const cleanName = n => n.replace(/^\s*presetpro\s*[-_:]\s*/i, "").trim() || n;
+function tidy(p) { if (/presetpro/i.test(p.group)) p.group = "Presetpro"; p.name = cleanName(p.name); return p; }
 function hash(s) { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = a * 33 ^ c; b = b * 31 ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
 
 /* Preset mit Stärke a (0..1) und manuelle Regler zu einem Parametersatz verrechnen */
@@ -139,5 +142,5 @@ const builtin = [
   B("weich", "Weiches Grau", "Schwarzweiß", { gray: 100, contrast: -18, highlights: -20, shadows: 28, g0: 18, g1: 22, curve: [[0, 22], [128, 134], [255, 242]] }),
   B("sepia", "Sepia", "Schwarzweiß", { gray: 100, contrast: 6, shHue: 32, shSat: 48, hiHue: 42, hiSat: 40, curve: [[0, 14], [128, 132], [255, 244]], vignette: -10 }),
 ];
-LP.presets = { builtin, importFile, parseXmp, xmpFromDng, combine };
+LP.presets = { builtin, cleanName, tidy, importFile, parseXmp, xmpFromDng, combine };
 }

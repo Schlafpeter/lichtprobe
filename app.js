@@ -112,17 +112,28 @@ async function syncOnce() {
     const { lpType: t, lpKey: k } = f.appProperties, r = { id: f.id, rev: f.md5Checksum || f.modifiedTime, name: f.name, created: f.createdTime };
     if (t === "preset") pre.set(k, r); else if (["orig", "thumb", "edit", "recipe"].includes(t)) (photo.get(k) || photo.set(k, {}).get(k))[t] = r;
   }
-  // Presets
+  // Presets. Der Dateiname in Drive ist maßgeblich, umbenennen geht also in der App und in Drive.
+  const stem = n => n.replace(/\.json$/i, "").trim() || n;
   const hidden = JSON.parse(drive.ls.get("trash") || "[]");
   for (const id of hidden) if (pre.has(id)) { await drive.trash(pre.get(id).id); pre.delete(id); }
   if (hidden.length) drive.ls.set("trash", null);
   for (const [id, r] of pre) if (!userPresets.some(p => p.id === id)) {
     const p = JSON.parse(await (await drive.download(r.id)).text()); if (!p.params || p.id !== id) continue;
-    p.remote = r.id; userPresets.push(p); await store.put("presets", p);
+    p.name = stem(r.name); P.tidy(p); p.remote = r.id; p.rev = r.rev; if (p.name !== stem(r.name)) p.dirty = 1;
+    userPresets.push(p); await store.put("presets", p);
   }
   for (const p of [...userPresets]) if (!pre.has(p.id)) {
     if (p.remote && await drive.gone(p.remote)) { userPresets = userPresets.filter(x => x !== p); await store.del("presets", p.id); continue; }
-    if (!p.remote) { const { remote, ...data } = p; p.remote = (await drive.upload("preset", p.id, p.name + ".json", new Blob([JSON.stringify(data)], { type: "application/json" }))).id; await store.put("presets", p); }
+    if (!p.remote) p.dirty ||= 1;
+  } else if (!p.dirty) {
+    const n = stem(pre.get(p.id).name), was = p.name; p.remote = pre.get(p.id).id; p.name = P.cleanName(n); if (p.name !== n) p.dirty = 1;
+    if (p.name !== was || p.dirty) await store.put("presets", p);
+  } else p.remote = pre.get(p.id).id;
+  for (const p of userPresets.filter(p => p.dirty)) {
+    const stamp = p.dirty, { remote, rev, dirty, ...data } = p;
+    const res = await drive.upload("preset", p.id, p.name + ".json", new Blob([JSON.stringify(data)], { type: "application/json" }), remote);
+    if (!userPresets.includes(p)) { await drive.trash(res.id); continue; } // währenddessen entfernt
+    p.remote = res.id; if (p.dirty === stamp) delete p.dirty; else again = true; await store.put("presets", p);
   }
   // Neues und Geändertes von anderen Geräten
   for (const [key, r] of photo) {
@@ -208,9 +219,20 @@ async function importPresets(files) {
 }
 function presetManager(head, notes = []) {
   const input = h("input", { type: "file", multiple: true, onchange: e => importPresets([...e.target.files]) }); // ohne accept, da iOS .xmp sonst ausgraut
-  const rows = [...userPresets].sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name)).map(p => h("div", { className: "item" },
-    h("div", {}, p.name, h("small", { textContent: p.group + (p.missing.length ? ", ohne " + p.missing.join(", ") : "") })),
-    h("button", { type: "button", textContent: "Entfernen", onclick: guard(async e => {
+  const rename = p => {
+    const name = h("b", { textContent: p.name }), field = h("input", { type: "text", value: p.name, hidden: true, maxLength: 80, "aria-label": "Neuer Name" }), btn = h("button", { type: "button", textContent: "Umbenennen" });
+    const done = guard(async save => {
+      const v = field.value.trim(); field.hidden = true; name.hidden = false; btn.textContent = "Umbenennen";
+      if (!save || !v || v === p.name) { field.value = p.name; return; }
+      p.name = name.textContent = v; p.dirty = (p.dirty || 0) + 1; await store.put("presets", p); if (ed) buildPresets(); sync();
+    });
+    btn.onclick = () => { if (!field.hidden) return done(true); field.hidden = false; name.hidden = true; btn.textContent = "Übernehmen"; field.focus(); field.select(); };
+    field.onkeydown = e => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(e.key === "Enter"); } };
+    name.style.fontWeight = "inherit"; return [name, field, btn];
+  };
+  const rows = [...userPresets].sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name)).map(p => [p, ...rename(p)]).map(([p, name, field, btn]) => h("div", { className: "item", style: "flex-wrap:wrap" },
+    h("div", { style: "flex:1 1 240px" }, name, field, h("small", { textContent: p.group + (p.missing.length ? ", ohne " + p.missing.join(", ") : "") })),
+    btn, h("button", { type: "button", textContent: "Entfernen", onclick: guard(async e => {
       userPresets = userPresets.filter(x => x !== p); await store.del("presets", p.id);
       if (p.remote) { drive.ls.set("trash", JSON.stringify([...JSON.parse(drive.ls.get("trash") || "[]"), p.id])); sync(); }
       e.target.closest(".item").remove(); if (ed) buildPresets();
@@ -450,7 +472,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) keepD
 guard(async () => {
   showStatus();
   for (const i of await store.all("items")) items.set(i.key, i);
-  userPresets = await store.all("presets"); renderGrid();
+  userPresets = (await store.all("presets")).map(P.tidy); renderGrid();
   if (!TRIAL && drive.clientId()) drive.preload().catch(() => {}); // vorladen, damit das Anmeldefenster beim Tippen sofort öffnen darf
   if (!TRIAL && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   sync();
