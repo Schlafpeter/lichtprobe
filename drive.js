@@ -3,7 +3,7 @@
    ausschließlich Dateien, die sie selbst angelegt hat. */
 {
 const SCOPE = "https://www.googleapis.com/auth/drive.file", API = "https://www.googleapis.com/drive/v3/", UP = "https://www.googleapis.com/upload/drive/v3/files";
-const FOLDERS = { orig: "Originale", edit: "Bearbeitet", preset: "Presets", thumb: "Systemdaten", recipe: "Systemdaten" };
+const FOLDERS = { orig: "Originale", edit: "Bearbeitet", preset: "Presets", thumb: "Systemdaten", recipe: "Systemdaten", prefs: "Systemdaten" };
 const ls = { get: k => { try { return localStorage.getItem("lp-" + k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem("lp-" + k) : localStorage.setItem("lp-" + k, v); } catch {} } };
 let token = JSON.parse(ls.get("token") || "null"), folders = null, gis;
 const clientId = () => LP.config.clientId.trim() || ls.get("client") || "";

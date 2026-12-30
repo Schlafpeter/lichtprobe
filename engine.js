@@ -11,7 +11,8 @@ void main(){ vec3 s=vec3(0); float w=0.; for(int i=-10;i<=10;i++){ float x=float
 const FS = `#version 300 es
 precision highp float;
 in vec2 o; out vec4 f;
-uniform sampler2D u_src,u_blur,u_lut;
+precision highp sampler3D;
+uniform sampler2D u_src,u_blur,u_lut; uniform sampler3D u_look; uniform float u_lookAmt,u_lookN,u_lookG; uniform mat3 u_toT,u_fromT;
 uniform mat3 u_geo;          // Ausgabe (0..1) nach Quellbild (0..1)
 uniform vec2 u_px;           // Abstand eines Detailpixels im Quellbild
 uniform vec2 u_out;          // Größe des Ausschnitts relativ zur langen Seite
@@ -30,7 +31,7 @@ vec3 fromHsl(vec3 v){ float c=(1.-abs(2.*v.z-1.))*clamp(v.y,0.,1.); vec3 k=abs(m
 const float H[9]=float[9](0.,30.,60.,120.,180.,240.,270.,300.,360.);
 vec3 base(vec3 g){ return gain(lin(g)*u_wb,u_ev); }
 void main(){
-  vec2 uv=(u_geo*vec3(o,1)).xy;
+  vec3 pq=u_geo*vec3(o,1); vec2 uv=pq.xy/pq.z;
   if(any(lessThan(uv,vec2(-1e-4)))||any(greaterThan(uv,vec2(1.0001)))){ f=vec4(0); return; }
   vec3 s=texture(u_src,uv).rgb;
   if(u_on<.5){ f=vec4(s,1); return; }
@@ -41,6 +42,10 @@ void main(){
     s+=(L-dot(n/8.,W))*u_sharp + (L-dot((n+q)/16.,W))*u_tex*1.4;
     s=clamp(s,0.,1.);
   }
+  if(u_lookAmt>0.){ // Farbprofil (RGB-Tabelle) auf das Ausgangsbild anwenden
+    vec3 t=clamp(u_toT*lin(s),0.,1.); t=u_lookG==1.?gam(t):pow(t,vec3(1./u_lookG));
+    t=clamp(t+(texture(u_look,(t*(u_lookN-1.)+.5)/u_lookN).rgb-t)*u_lookAmt,0.,1.);
+    s=gam(u_fromT*(u_lookG==1.?lin(t):pow(t,vec3(u_lookG)))); }
   vec3 x=base(s), b=base(texture(u_blur,uv).rgb);
   float Lb=dot(gam(b),W), Lp=dot(gam(x),W), Lm=mix(Lb,Lp,.4);
   if(u_deh>0.){ float a=u_deh*(.04+.3*min(b.r,min(b.g,b.b))); x=max((x-a)/(1.-a),0.); }
@@ -85,7 +90,14 @@ void main(){
   f=vec4(clamp(c,0.,1.),1);
 }`;
 
-let gl, cv, prog, blurProg, loc, bloc, lutTex, maxTex;
+let gl, cv, prog, blurProg, loc, bloc, lutTex, noLook, maxTex, wideOk = null;
+const looks = new Map(); // Kennung des Farbprofils -> {n, data, prim, gamma, tex}
+/* Kann der Browser den größeren Farbraum Display P3 durchgängig verarbeiten? */
+function p3() {
+  if (wideOk === null) { try { const c = document.createElement("canvas"); c.width = c.height = 1; wideOk = c.getContext("2d", { colorSpace: "display-p3" }).getContextAttributes().colorSpace === "display-p3" && "drawingBufferColorSpace" in WebGL2RenderingContext.prototype && "unpackColorSpace" in WebGL2RenderingContext.prototype; } catch { wideOk = false; } }
+  return wideOk;
+}
+const screenSpace = () => ({ colorSpace: p3() ? "display-p3" : "srgb" });
 function compile(vs, fs) {
   const p = gl.createProgram();
   for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
@@ -107,6 +119,7 @@ function init() {
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  noLook = tex3(1, new Float32Array(4)); for (const l of looks.values()) l.tex = null;
   lutTex = gl.createTexture(); maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
 }
 const lost = () => gl && gl.isContextLost();
@@ -116,16 +129,30 @@ function tex(filter = gl.LINEAR) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   return t;
 }
+function tex3(n, data) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, t);
+  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, n, n, n, 0, gl.RGBA, gl.FLOAT, data); return t;
+}
+/* Umrechnung zwischen Farbräumen, jeweils linear, zeilenweise */
+const P3S = [1.2249402, -.2249402, 0, -.042057, 1.042057, 0, -.0196376, -.0786361, 1.0982736], ONE = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const FROM_SRGB = { 0: ONE, 1: [.7151626, .2848374, 0, 0, 1, 0, 0, .0411619, .9588381], 2: [.5292969, .3300781, .140625, .0983366, .873461, .0282025, .0168752, .1176591, .8654657], 3: null };
+const mul = (a, b) => { const o = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) o.push(a[i * 3] * b[j] + a[i * 3 + 1] * b[j + 3] + a[i * 3 + 2] * b[j + 6]); return o; };
+const inv = m => { const [a, b, c, d, e, f, g, h, i] = m, A = e * i - f * h, B = f * g - d * i, C = d * h - e * g, D = a * A + b * B + c * C; return [A, c * h - b * i, b * f - c * e, B, a * i - c * g, c * d - a * f, C, b * g - a * h, a * e - b * d].map(x => x / D); };
+FROM_SRGB[3] = inv(P3S);
+const cols = m => [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
 function resize(src, max) {
   const w = src.width, h = src.height, k = Math.min(1, max / Math.max(w, h));
   if (k === 1) return src;
   const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-  const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(src, 0, 0, c.width, c.height); return c;
+  c.space = src.space; const x = c.getContext("2d", { colorSpace: src.space || "srgb" }); x.imageSmoothingQuality = "high"; x.drawImage(src, 0, 0, c.width, c.height); return c;
 }
 /* Quelle auf die Grafikkarte laden. full: Größe des Originals, damit Schärfe und Korn in Vorschau und Export gleich wirken */
 function load(img, max, mip = true) {
   init();
   const full = Math.max(img.width, img.height), pic = resize(img, Math.min(max || maxTex, maxTex));
+  const space = img.space || "srgb"; if (p3()) gl.unpackColorSpace = space;
   const t = tex(mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, pic);
@@ -143,7 +170,7 @@ function load(img, max, mip = true) {
     gl.bindTexture(gl.TEXTURE_2D, from); gl.uniform2f(bloc.u_d, dx, dy); gl.uniform4f(bloc.u_tile, 0, 0, 1, 1); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(t0); gl.deleteTexture(a);
-  return { tex: t, blur, w: img.width, h: img.height, tw: pic.width, th: pic.height, full };
+  return { tex: t, blur, w: img.width, h: img.height, tw: pic.width, th: pic.height, full, space };
 }
 function free(s) { if (s && !lost()) { gl.deleteTexture(s.tex); gl.deleteTexture(s.blur); } }
 
@@ -187,23 +214,21 @@ function tint(h, s, l) {
    crop bezieht sich auf das gedrehte Bild, Mittelpunkt 0/0, Seitenlängen 1. */
 const orient = (w, h, g) => g.rot % 2 ? [h, w] : [w, h];
 function geoMatrix(sw, sh, g, view) {
-  const [W, H] = orient(sw, sh, g), a = -g.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-  const v = view || g.crop;
-  const map = (x, y) => {
-    let X = (v.cx + (x - .5) * v.w) * W, Y = (v.cy + (y - .5) * v.h) * H;
-    [X, Y] = [X * c - Y * s, X * s + Y * c];
-    X /= W; Y /= H;
-    if (g.flip) X = -X;
-    for (let i = 0; i < g.rot; i++) [X, Y] = [Y, -X];
-    return [X + .5, Y + .5];
-  };
-  const o = map(0, 0), x = map(1, 0), y = map(0, 1);
-  return [x[0] - o[0], x[1] - o[1], 0, y[0] - o[0], y[1] - o[1], 0, o[0], o[1], 1];
+  const [W, H] = orient(sw, sh, g), v = view || g.crop;
+  return cols(mul(pose(sw, sh, g), [v.w * W, 0, (v.cx - v.w / 2) * W, 0, v.h * H, (v.cy - v.h / 2) * H, 0, 0, 1]));
+}
+/* Pixel des ausgerichteten Bildes (Mittelpunkt 0/0) nach Quellbild (0..1): Perspektive, Drehung, Spiegelung, Vierteldrehungen */
+function pose(sw, sh, g) {
+  const [W, H] = orient(sw, sh, g), a = -g.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), L = Math.max(W, H);
+  let m = mul([c, -s, 0, s, c, 0, 0, 0, 1], [1, 0, 0, 0, 1, 0, -.006 * (g.ph || 0) / L, -.006 * (g.pv || 0) / L, 1]);
+  m = mul([(g.flip ? -1 : 1) / W, 0, 0, 0, 1 / H, 0, 0, 0, 1], m);
+  for (let i = 0; i < g.rot; i++) m = mul([0, 1, 0, -1, 0, 0, 0, 0, 1], m);
+  return mul([1, 0, .5, 0, 1, .5, 0, 0, 1], m);
 }
 /* Liegt der Ausschnitt vollständig im gedrehten Bild? */
 function inside(sw, sh, g, c) {
   const m = geoMatrix(sw, sh, g, c), e = 1e-6;
-  return [[0, 0], [1, 0], [0, 1], [1, 1]].every(([x, y]) => { const u = m[0] * x + m[3] * y + m[6], v = m[1] * x + m[4] * y + m[7]; return u >= -e && u <= 1 + e && v >= -e && v <= 1 + e; });
+  return [[0, 0], [1, 0], [0, 1], [1, 1]].every(([x, y]) => { const z = m[2] * x + m[5] * y + m[8], u = (m[0] * x + m[3] * y + m[6]) / z, v = (m[1] * x + m[4] * y + m[7]) / z; return z > 0 && u >= -e && u <= 1 + e && v >= -e && v <= 1 + e; });
 }
 /* Ausschnitt so weit wie nötig verkleinern */
 function fit(sw, sh, g, c) {
@@ -214,13 +239,14 @@ function fit(sw, sh, g, c) {
 }
 /* Rahmen, der das ganze gedrehte Bild zeigt (für den Zuschneidemodus) */
 function fullView(sw, sh, g) {
-  const [W, H] = orient(sw, sh, g), a = Math.abs(g.angle) * Math.PI / 180;
-  return { cx: 0, cy: 0, w: (W * Math.cos(a) + H * Math.sin(a)) / W, h: (W * Math.sin(a) + H * Math.cos(a)) / H };
+  const [W, H] = orient(sw, sh, g), m = inv(pose(sw, sh, g)); let w = 0, h = 0;
+  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const z = m[6] * x + m[7] * y + m[8]; w = Math.max(w, Math.abs((m[0] * x + m[1] * y + m[2]) / z)); h = Math.max(h, Math.abs((m[3] * x + m[4] * y + m[5]) / z)); }
+  return { cx: 0, cy: 0, w: 2 * w / W, h: 2 * h / H };
 }
 function rotate(g) { // 90 Grad im Uhrzeigersinn, so wie man es auf dem Bildschirm sieht
-  const c = g.crop; return { ...g, rot: (g.rot + (g.flip ? 3 : 1)) % 4, crop: { cx: -c.cy, cy: c.cx, w: c.h, h: c.w } };
+  const c = g.crop; return { ...g, pv: g.ph || 0, ph: -(g.pv || 0), rot: (g.rot + (g.flip ? 3 : 1)) % 4, crop: { cx: -c.cy, cy: c.cx, w: c.h, h: c.w } };
 }
-function flipH(g) { return { ...g, flip: !g.flip, angle: -g.angle, crop: { ...g.crop, cx: -g.crop.cx } }; }
+function flipH(g) { return { ...g, flip: !g.flip, angle: -g.angle, ph: -(g.ph || 0), crop: { ...g.crop, cx: -g.crop.cx } }; }
 function outSize(sw, sh, g, view, max) {
   const [W, H] = orient(sw, sh, g), v = view || g.crop, w = W * v.w, h = H * v.h, k = Math.min(1, (max || 1e9) / Math.max(w, h));
   return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
@@ -229,12 +255,19 @@ function outSize(sw, sh, g, view, max) {
 /* ---------- Zeichnen ---------- */
 function draw(src, target, p, geo, view) {
   init();
-  const [W, H] = [target.width, target.height], ctx = target.getContext("2d"), T = 2048, tw = Math.min(T, W), th = Math.min(T, H);
+  const [W, H] = [target.width, target.height], ctx = target.getContext("2d", screenSpace()), T = 2048, tw = Math.min(T, W), th = Math.min(T, H);
   if (cv.width < tw || cv.height < th) { cv.width = Math.max(cv.width, tw); cv.height = Math.max(cv.height, th); }
   const n = v => (v || 0) / 100, u = (k, v) => gl.uniform1f(loc["u_" + k], v);
-  gl.useProgram(prog); gl.uniform1i(loc.u_src, 0); gl.uniform1i(loc.u_blur, 1); gl.uniform1i(loc.u_lut, 2);
+  if (p3()) gl.drawingBufferColorSpace = src.space;
+  gl.useProgram(prog); gl.uniform1i(loc.u_look, 3); gl.uniform1i(loc.u_src, 0); gl.uniform1i(loc.u_blur, 1); gl.uniform1i(loc.u_lut, 2);
   gl.uniformMatrix3fv(loc.u_geo, false, geoMatrix(src.w, src.h, geo, view));
   u("on", p ? 1 : 0);
+  const lk = p && p.lookAmt > 0 ? looks.get(p.look) : null; gl.activeTexture(gl.TEXTURE3);
+  if (lk) {
+    lk.tex ||= tex3(lk.n, lk.data); const to = mul(FROM_SRGB[lk.prim], src.space === "display-p3" ? P3S : ONE);
+    gl.uniformMatrix3fv(loc.u_toT, false, cols(to)); gl.uniformMatrix3fv(loc.u_fromT, false, cols(inv(to))); u("lookN", lk.n); u("lookG", lk.gamma);
+  }
+  gl.bindTexture(gl.TEXTURE_3D, lk ? lk.tex : noLook); u("lookAmt", lk ? Math.min(2, p.lookAmt / 100) : 0);
   if (p) {
     const d = Math.max(1.1, src.full / 2600); // Detailradius in Originalpixeln
     gl.uniform2f(loc.u_px, d / src.w, d / src.h);
@@ -269,8 +302,14 @@ function draw(src, target, p, geo, view) {
 
 /* ---------- Dateien ---------- */
 async function decode(blob) {
-  try { return await createImageBitmap(blob, { imageOrientation: "from-image" }); }
+  try { const b = await createImageBitmap(blob, { imageOrientation: "from-image" }); b.space = await spaceOf(blob); return b; }
   catch { throw new Error("Das Bildformat kann in diesem Browser nicht gelesen werden."); }
+}
+/* iPhone-Fotos tragen ein Farbprofil „Display P3“ */
+async function spaceOf(blob) {
+  if (!p3()) return "srgb";
+  const s = new TextDecoder("latin1").decode(await blob.slice(0, 400000).arrayBuffer());
+  return /ICC_PROFILE/.test(s) && /D\0?i\0?s\0?p\0?l\0?a\0?y\0? \0?P\0?3/.test(s) ? "display-p3" : "srgb";
 }
 /* EXIF-Daten (Aufnahmedatum, Ort, Kamera) aus dem Original übernehmen, Ausrichtung auf normal setzen */
 async function exifOf(blob) {
@@ -301,10 +340,10 @@ async function exifOf(blob) {
   return null;
 }
 const toBlob = (c, q) => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error("Das Bild konnte nicht erzeugt werden.")), "image/jpeg", q));
-function sizedCanvas(w, h) { // manche iPhones begrenzen die Zeichenfläche, dann schrittweise kleiner
+function sizedCanvas(w, h, space) { // manche iPhones begrenzen die Zeichenfläche, dann schrittweise kleiner
   for (let k = 1; k > .1; k *= .85) {
     const c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
-    const x = c.getContext("2d");
+    const x = c.getContext("2d", { colorSpace: space });
     if (x) { x.fillRect(c.width - 1, c.height - 1, 1, 1); if (x.getImageData(c.width - 1, c.height - 1, 1, 1).data[3] === 255) return c; }
     c.width = c.height = 0;
   }
@@ -314,7 +353,7 @@ async function exportJpeg(blob, params, geo, max, q = .92) {
   const bmp = await decode(blob), src = load(bmp, 0, !!max); bmp.close && bmp.close();
   try {
     // Falls die Grafikkarte die Quelle verkleinert hat, nicht künstlich hochrechnen
-    const k = src.tw / src.w, [w, h] = outSize(src.w * k, src.h * k, geo, null, max), c = sizedCanvas(w, h);
+    const k = src.tw / src.w, [w, h] = outSize(src.w * k, src.h * k, geo, null, max), c = sizedCanvas(w, h, src.space);
     draw(src, c, params, geo);
     if (lost()) throw new Error("Der Grafikspeicher reicht nicht. Bitte in den Einstellungen eine kleinere Exportgröße wählen.");
     const th = document.createElement("canvas"); [th.width, th.height] = outSize(c.width, c.height, neutral(), null, 480);
@@ -326,5 +365,5 @@ async function exportJpeg(blob, params, geo, max, q = .92) {
   } finally { free(src); }
 }
 const neutral = () => ({ rot: 0, flip: false, angle: 0, crop: { cx: 0, cy: 0, w: 1, h: 1 } });
-LP.engine = { load, free, draw, decode, exifOf, exportJpeg, neutral, orient, fit, inside, fullView, rotate, flipH, outSize, resize, toBlob, lost };
+LP.engine = { looks, p3, load, free, draw, decode, exifOf, exportJpeg, neutral, orient, fit, inside, fullView, rotate, flipH, outSize, resize, toBlob, lost };
 }

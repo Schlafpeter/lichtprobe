@@ -3,84 +3,127 @@
 <head>
 <meta charset="utf-8">
 <title>Lichtprobe</title>
-<meta name="claude:search" content="Foto-App mit Preset-Vorschau. Man lädt Fotos, vergleicht Looks direkt am eigenen Bild, importiert Lightroom-Presets als XMP oder DNG, schneidet zu und dreht. Dunkle, neutral graue Oberfläche mit orangem Akzent.">
+<meta name="claude:search" content="Foto-App mit Preset-Vorschau. Man lädt Fotos, vergleicht Looks direkt am eigenen Bild, importiert Lightroom-Presets als XMP oder DNG, regelt Licht und einzelne Farben, schneidet zu, bewertet und ordnet Fotos. Helle Oberfläche mit runden Schaltflächen und blauem Akzent.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#1b1b1b">
+<meta name="theme-color" content="#f5f5f7">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
+<svg hidden>
+<symbol id="i-photo" viewBox="0 0 22 22"><rect x="2.5" y="4" width="17" height="14" rx="3.5"/><path d="M3 15l4.5-4.5 4 4 2.500-2.500 5 4"/><circle cx="14" cy="8.500" r="1.300"/></symbol>
+<symbol id="i-folder" viewBox="0 0 22 22"><path d="M2.500 7A2.500 2.500 0 0 1 5 4.500h3.600l2 2.200H17a2.500 2.500 0 0 1 2.500 2.500V15a2.500 2.500 0 0 1-2.500 2.500H5A2.500 2.500 0 0 1 2.500 15z"/></symbol>
+<symbol id="i-preset" viewBox="0 0 22 22"><circle cx="11" cy="7.500" r="4.800"/><circle cx="7.500" cy="13.500" r="4.800"/><circle cx="14.500" cy="13.500" r="4.800"/></symbol>
+<symbol id="i-plus" viewBox="0 0 22 22"><path d="M11 4v14M4 11h14"/></symbol>
+<symbol id="i-more" viewBox="0 0 22 22"><circle cx="5" cy="11" r="1.200" fill="currentColor"/><circle cx="11" cy="11" r="1.200" fill="currentColor"/><circle cx="17" cy="11" r="1.200" fill="currentColor"/></symbol>
+<symbol id="i-back" viewBox="0 0 22 22"><path d="M13.500 4.500L7 11l6.500 6.500"/></symbol>
+<symbol id="i-undo" viewBox="0 0 22 22"><path d="M7.500 4L3.500 8l4 4M4 8h8.500a5 5 0 0 1 0 10H8"/></symbol>
+<symbol id="i-heart" viewBox="0 0 22 22"><path d="M11 18.500C5 14.500 2.500 11.600 2.500 8.400A4.300 4.300 0 0 1 11 6.600a4.300 4.300 0 0 1 8.500 1.800c0 3.200-2.500 6.100-8.500 10.100z"/></symbol>
+<symbol id="i-star" viewBox="0 0 22 22"><path d="M11 2.800l2.500 5.300 5.800.7-4.300 4 1.100 5.700L11 15.700l-5.100 2.800L7 12.800l-4.300-4 5.800-.7z"/></symbol>
+<symbol id="i-trash" viewBox="0 0 22 22"><path d="M3.500 6h15M8.500 6V3.500h5V6M5.500 6l.9 12.500h9.200L16.500 6"/></symbol>
+<symbol id="i-paste" viewBox="0 0 22 22"><path d="M7.500 4.500H6A1.500 1.500 0 0 0 4.500 6v11A1.500 1.500 0 0 0 6 18.500h10a1.500 1.500 0 0 0 1.500-1.500V6A1.500 1.500 0 0 0 16 4.500h-1.500"/><rect x="7.500" y="2.800" width="7" height="3.600" rx="1.200"/><path d="M11 9.500v5.500M8.700 12.800L11 15l2.300-2.200"/></symbol>
+<symbol id="i-gear" viewBox="0 0 22 22"><path d="M3 6.500h9M16 6.500h3M3 15.500h3M10 15.500h9"/><circle cx="14" cy="6.500" r="2.200"/><circle cx="8" cy="15.500" r="2.200"/></symbol>
+</svg>
+<input type="file" id="pick" class="vh" accept="image/jpeg,image/png,image/webp" multiple tabindex="-1">
+
+<nav id="side" aria-label="Mediathek">
+  <strong>Lichtprobe</strong>
+  <div id="sideList"></div>
+  <button id="syncSide" class="sync"></button>
+</nav>
+
 <main id="library">
-  <header class="bar">
-    <h1><span class="strip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Lichtprobe</h1>
-    <button id="sync" class="status"></button>
-    <button id="settingsBtn">Einstellungen</button>
+  <header id="libHead">
+    <div class="titles"><h1 id="libTitle">Fotos</h1><button id="sync" class="sync"></button></div>
+    <label class="btn primary wideOnly" for="pick">Fotos hinzufügen</label>
+    <button id="selectBtn">Auswählen</button>
+    <button id="libMenu" class="round" aria-label="Mehr"><svg><use href="#i-more"/></svg></button>
   </header>
-  <div class="tools" id="libTools">
-    <label class="btn primary">Fotos hinzufügen<input type="file" id="pick" accept="image/jpeg,image/png,image/webp" multiple></label>
-    <button id="selectBtn">Mehrere auswählen</button>
-    <button id="managePresets">Presets verwalten</button>
-  </div>
-  <div class="tools" id="selTools" hidden>
-    <span id="selCount"></span>
+  <header id="selHead" hidden>
     <button id="selAll">Alle auswählen</button>
-    <button id="selPreset" class="primary">Preset anwenden</button>
-    <button id="selFolder">In Ordner</button>
-    <button id="selDelete">Löschen</button>
-    <button id="selCancel">Abbrechen</button>
+    <button id="selCancel" class="primary">Fertig</button>
+    <h1 id="selCount"></h1>
+  </header>
+  <section id="view-photos">
+    <div class="chips" id="folders"></div>
+    <div id="filter">
+      <button id="fltFav" class="chip" aria-pressed="false"><svg><use href="#i-heart"/></svg>Favoriten</button>
+      <div class="stars" id="fltStars" role="group" aria-label="Nach Bewertung filtern"></div>
+    </div>
+    <p id="noHits" hidden></p>
+    <div id="empty" hidden>
+      <div class="pile" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h2>Noch keine Fotos</h2>
+      <p>Füge Fotos aus deiner Mediathek hinzu. Danach siehst du jedes Preset direkt an deinem Bild.</p>
+      <label class="btn primary" for="pick">Fotos hinzufügen</label>
+    </div>
+    <div id="grid"></div>
+  </section>
+  <section id="view-folders" hidden></section>
+  <section id="view-presets" hidden></section>
+  <div id="dock">
+    <nav id="bar" aria-label="Bereiche">
+      <button data-view="photos"><svg><use href="#i-photo"/></svg>Fotos</button>
+      <button data-view="folders"><svg><use href="#i-folder"/></svg>Ordner</button>
+      <button data-view="presets"><svg><use href="#i-preset"/></svg>Presets</button>
+    </nav>
+    <label class="btn primary plus" for="pick" aria-label="Fotos hinzufügen"><svg><use href="#i-plus"/></svg></label>
   </div>
-  <div class="row chips" id="folders" hidden></div>
-  <div class="tools" id="folderTools" hidden><button id="folderRename">Ordner umbenennen</button><button id="folderDelete">Ordner löschen</button></div>
-  <p id="folderEmpty" hidden>Dieser Ordner ist leer. Neue Fotos, die du hier hinzufügst, landen direkt darin.</p>
-  <div id="empty" hidden>
-    <div class="bigstrip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <h2>Noch keine Fotos</h2>
-    <p>Füge Fotos aus deiner Mediathek hinzu. Danach siehst du jedes Preset direkt an deinem Bild.</p>
+  <div id="selTools" hidden>
+    <button id="selPreset" class="primary"><svg><use href="#i-preset"/></svg>Preset anwenden</button>
+    <button id="selFolder"><svg><use href="#i-folder"/></svg>In Ordner</button>
+    <button id="selPaste"><svg><use href="#i-paste"/></svg>Einfügen</button>
+    <button id="selFav"><svg><use href="#i-heart"/></svg>Favorit</button>
+    <button id="selDelete" class="danger"><svg><use href="#i-trash"/></svg>Löschen</button>
   </div>
-  <div id="grid"></div>
 </main>
 
 <main id="editor" hidden>
-  <header class="bar">
-    <button id="back">Zurück</button>
-    <span id="edName"></span>
-    <button id="undo" disabled>Rückgängig</button>
-    <button id="share">Teilen</button>
-    <button id="save" class="primary">Speichern</button>
+  <header id="edHead">
+    <button id="back" class="round" aria-label="Zurück zu den Fotos"><svg><use href="#i-back"/></svg></button>
+    <button id="undo" class="round" aria-label="Rückgängig" disabled><svg><use href="#i-undo"/></svg></button>
+    <h1 id="edName"></h1>
+    <button id="edMenu" class="round" aria-label="Mehr"><svg><use href="#i-more"/></svg></button>
+    <button id="share" class="wideOnly">Teilen</button>
+    <button id="save" class="primary">Sichern</button>
   </header>
   <div id="stage">
     <canvas id="view"></canvas>
     <div id="cropBox" hidden><b data-h="nw"></b><b data-h="n"></b><b data-h="ne"></b><b data-h="e"></b><b data-h="se"></b><b data-h="s"></b><b data-h="sw"></b><b data-h="w"></b></div>
-    <button id="compare">Vorher zeigen</button>
     <div id="busy" hidden></div>
   </div>
+  <div id="meta">
+    <button id="fav" class="round flat" aria-label="Favorit" aria-pressed="false"><svg><use href="#i-heart"/></svg></button>
+    <div class="stars" id="stars" role="group" aria-label="Bewertung"></div>
+    <button id="compare">Vorher</button>
+  </div>
   <section id="panel">
-    <nav id="tabs" role="tablist">
-      <button role="tab" data-tab="presets">Presets</button><button role="tab" data-tab="adjust">Anpassen</button><button role="tab" data-tab="crop">Zuschneiden</button>
+    <nav id="tabs" class="seg" role="tablist">
+      <button role="tab" data-tab="presets"><span class="nar">Presets</span><span class="wid">Bearbeiten</span></button><button role="tab" data-tab="adjust">Anpassen</button><button role="tab" data-tab="crop">Zuschnitt</button>
     </nav>
     <div id="tab-presets" class="tab">
-      <div class="row chips" id="groups"></div>
+      <div class="chips" id="groups"></div>
       <div id="presetList" class="presets"></div>
-      <label class="slider" id="amountRow"><span>Stärke</span><input type="range" id="amount" min="0" max="150" value="100"><output>100</output></label>
+      <div id="amountRow"><label class="slider"><span>Stärke</span><input type="range" id="amount" min="0" max="150" value="100"><output>100</output></label><button id="presetFav" class="round flat" aria-label="Preset als Favorit" aria-pressed="false"><svg><use href="#i-heart"/></svg></button></div>
     </div>
-    <div id="tab-adjust" class="tab" hidden></div>
+    <div id="tab-adjust" class="tab" data-g="Licht" hidden></div>
     <div id="tab-crop" class="tab" hidden>
-      <div class="row"><button id="rotL">Links drehen</button><button id="rotR">Rechts drehen</button><button id="flip">Spiegeln</button><button id="cropReset">Zurücksetzen</button></div>
+      <div class="four"><button id="rotL">Links</button><button id="rotR">Rechts</button><button id="flip">Spiegeln</button><button id="cropReset">Zurücksetzen</button></div>
       <label class="slider"><span>Begradigen</span><input type="range" id="angle" min="-45" max="45" step="0.1" value="0"><output>0°</output></label>
-      <div class="row chips" id="ratios"></div>
+      <div class="chips" id="ratios"></div>
     </div>
   </section>
 </main>
 
-<dialog id="dlg"><form method="dialog"><h2></h2><div class="body"></div><div class="row end acts"></div></form></dialog>
+<dialog id="dlg"><form method="dialog"><h2></h2><div class="body"></div><div class="acts"></div></form></dialog>
 <div id="toast" role="status" hidden></div>
-<script src="config.js"></script>
-<script src="presets.js"></script>
-<script src="engine.js"></script>
-<script src="store.js"></script>
-<script src="drive.js"></script>
-<script src="app.js"></script>
+<script src="config.js?v=5"></script>
+<script src="presets.js?v=5"></script>
+<script src="engine.js?v=5"></script>
+<script src="store.js?v=5"></script>
+<script src="drive.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

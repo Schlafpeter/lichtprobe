@@ -37,12 +37,16 @@ Auf anderen Geräten dieselbe Adresse öffnen und mit demselben Google-Konto anm
 
 # Bedienung
 
-* **Presets:** Jede Kachel zeigt dein Foto mit dem jeweiligen Look. Mit "Stärke" lässt er sich abschwächen oder verstärken.
-* **Eigene Presets:** Über "Importieren" .xmp- oder .dng-Dateien wählen. ZIP-Pakete vorher entpacken, auf dem iPhone in der App "Dateien" durch Antippen.
-* **Vergleichen:** "Vorher zeigen" gedrückt halten. Doppeltippen oder zwei Finger vergrößern das Bild.
-* **Mehrere Fotos:** In der Übersicht "Auswählen", dann "Preset anwenden".
-* **Teilen:** Erzeugt das fertige Bild. Auf dem iPhone lässt es sich über das Teilen-Menü in Fotos sichern.
-* **Entwurf:** Eine nicht gespeicherte Bearbeitung bleibt auf diesem Gerät erhalten. Erst "Speichern" schreibt sie nach Google Drive.
+* **Presets:** Jede Kachel zeigt dein Foto mit dem jeweiligen Look. "Stärke" schwächt ihn ab oder verstärkt ihn. Mit dem Herz daneben wird das Preset zum Favoriten.
+* **Eigene Presets importieren:** Unter "Presets" .xmp- oder .dng-Dateien wählen. Gehören Farbprofile (.xmp) dazu, diese ebenfalls importieren. ZIP-Pakete vorher entpacken.
+* **Anpassen:** Licht, Farbe, Farbmischer und Effekte. Antippen der Zahl setzt einen Regler zurück. Der Farbmischer ändert nur die gewählte Farbe.
+* **Zuschnitt:** Seitenverhältnis, Begradigen und Perspektive ("Senkrecht" und "Waagerecht" gegen stürzende Linien).
+* **Als Preset sichern:** Foto öffnen, Menü mit den drei Punkten. Das Preset steht danach unter "Meine Presets".
+* **Bearbeitung übertragen:** Im selben Menü "Bearbeitung kopieren". Dann in der Übersicht Fotos auswählen und "Einfügen".
+* **Bewerten:** Herz und Sterne stehen unter dem Foto, am Mac gehen auch die Tasten 0 bis 5. In der Übersicht lässt sich danach filtern.
+* **Mehrere Fotos:** "Auswählen" oder ein Foto gedrückt halten.
+* **Vergleichen:** "Vorher" gedrückt halten. Doppeltippen oder zwei Finger vergrößern das Bild.
+* **Entwurf:** Eine nicht gesicherte Bearbeitung bleibt auf diesem Gerät erhalten. Erst "Sichern" schreibt sie nach Google Drive.
 
 # Was in Google Drive liegt
 
@@ -57,9 +61,9 @@ Die App sieht nur Dateien, die sie selbst angelegt hat. Fotos, die du direkt in 
 
 # Grenzen
 
-* **Presets:** Umgesetzt sind Grundeinstellungen, Gradationskurven, Farbmischer, Schwarzweiß, Color Grading, Kalibrierung, Vignette, Körnung, Schärfe, Klarheit, Struktur und Dunst. Das Ergebnis ähnelt Lightroom, ist aber nicht identisch. Masken, Adobe-Profile, LUTs und der absolute Weißabgleich für RAW werden nicht übernommen. Die App nennt beim Import, was fehlt.
+* **Presets:** Umgesetzt sind Grundeinstellungen, Gradationskurven, Farbmischer, Schwarzweiß, Color Grading, Kalibrierung, Vignette, Körnung, Schärfe, Klarheit, Struktur, Dunst und Farbprofile mit Farbtabelle. Das Ergebnis ähnelt Lightroom, ist aber nicht identisch. Masken und der absolute Weißabgleich für RAW werden nicht übernommen. Die App nennt beim Import, was fehlt.
 * **Anmeldung:** Googles Zugang gilt etwa eine Stunde. Danach genügt ein Tippen auf "Bei Google anmelden". Fotos und Entwürfe gehen dabei nicht verloren.
-* **Farbraum:** Gespeichert wird in sRGB. Sehr kräftige Farben des iPhone (Display P3) werden darauf begrenzt. HDR-Informationen und Live-Photo-Videos werden nicht übernommen.
+* **Farbraum:** Fotos im Farbraum Display P3 (Standard beim iPhone) werden darin bearbeitet und gesichert, sofern der Browser das kann. Sonst wird sRGB verwendet. HDR-Informationen und Live-Photo-Videos werden nicht übernommen.
 * **Große Fotos:** Begrenzt das Gerät die Bildgröße, verkleinert die App den Export. Die tatsächliche Größe steht nach dem Speichern in der Meldung.
 * **Gleichzeitige Bearbeitung:** Wird dasselbe Foto auf zwei Geräten bearbeitet, gilt die zuletzt hochgeladene Fassung.
 
